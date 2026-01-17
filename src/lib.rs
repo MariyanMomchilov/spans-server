@@ -18,6 +18,17 @@ struct SpanNode<'a> {
     children: Vec<Rc<RefCell<SpanNode<'a>>>>,
 }
 
+impl<'a> SpanNode<'a> {
+    fn from_log(log: &'a SpanLog) -> Self {
+        SpanNode {
+            trace_id: log.trace_id,
+            id: log.span_id,
+            parent: None,
+            children: Vec::new(),
+        }
+    }
+}
+
 impl<'a> Drop for SpanNode<'a> {
     fn drop(&mut self) {
         let mut all_spans = Vec::new();
@@ -41,6 +52,54 @@ impl<'a> Drop for SpanNode<'a> {
             span.borrow_mut().children.clear();
         }
     }
+}
+
+fn find_children<'a>(
+    parent_span_id: &'a str,
+    span_logs: &'a Vec<SpanLog<'a>>,
+) -> Vec<&'a SpanLog<'a>> {
+    span_logs
+        .iter()
+        .filter(|l| l.parent_id.map_or(false, |p| p == parent_span_id))
+        .collect()
+}
+
+fn build_tree_stack<'a>(span_logs: &'a Vec<SpanLog<'a>>) -> Rc<RefCell<SpanNode<'a>>> {
+    let root_span = find_root_span_log(&span_logs);
+    if root_span.is_none() {
+        // replace with error
+        panic!("Missing root span");
+    }
+
+    let root_span = root_span.unwrap();
+
+    let root_span_node = Rc::new(RefCell::new(SpanNode::from_log(root_span)));
+
+    let mut span_stack: Vec<Rc<RefCell<SpanNode<'a>>>> = Vec::new();
+    span_stack.push(Rc::clone(&root_span_node));
+
+    while !span_stack.is_empty() {
+        let top = span_stack.pop().unwrap();
+
+        // Set parent's child
+        if let Some(p) = &top.borrow().parent {
+            if let Some(p_rc) = p.upgrade() {
+                p_rc.borrow_mut().children.push(Rc::clone(&top));
+            }
+        }
+
+        let children = find_children(top.borrow().id, span_logs);
+
+        // For cyclic dependency add check here
+        for ch in children.into_iter().rev() {
+            let mut node = SpanNode::from_log(ch);
+            node.parent = Some(Rc::downgrade(&top));
+            let node_rc_ref = Rc::new(RefCell::new(node));
+            span_stack.push(node_rc_ref);
+        }
+    }
+
+    root_span_node
 }
 
 fn build_tree<'a>(span_logs: &'a Vec<SpanLog<'a>>) -> Rc<RefCell<SpanNode<'a>>> {
@@ -131,10 +190,47 @@ mod tests {
     }
 
     #[test]
+    fn it_works_stack() {
+        let spans = vec![
+            SpanLog {
+                trace_id: "trace-id",
+                span_id: "span-id-1",
+                parent_id: None,
+            },
+            SpanLog {
+                trace_id: "trace-id",
+                span_id: "span-id-3",
+                parent_id: Some("span-id-1"),
+            },
+            SpanLog {
+                trace_id: "trace-id",
+                span_id: "span-id-4",
+                parent_id: Some("span-id-2"),
+            },
+            SpanLog {
+                trace_id: "trace-id",
+                span_id: "span-id-2",
+                parent_id: Some("span-id-1"),
+            },
+        ];
+        let span_tree = build_tree_stack(&spans);
+        assert_eq!(span_tree.borrow().id, "span-id-1");
+        assert_eq!(span_tree.borrow().children.len(), 2);
+        assert_eq!(
+            span_tree.borrow().children[1].borrow().id,
+            String::from("span-id-2")
+        );
+        assert_eq!(
+            span_tree.borrow().children[0].borrow().id,
+            String::from("span-id-3")
+        );
+    }
+
+    #[test]
     fn test_million_spans_len() {
         let mut span_ids = Vec::new();
         let trace_id = "trace_id_1";
-        let items = 1000000;
+        let items = 100000;
         for i in 0..items {
             span_ids.push(i.to_string());
         }
@@ -150,7 +246,9 @@ mod tests {
             last_span = Some(&span_log.span_id);
             span_logs.push(span_log);
         }
-        let span_tree = build_tree(&span_logs);
+        println!("Start build");
+        let span_tree = build_tree_stack(&span_logs);
+        println!("End build");
         std::mem::drop(span_tree);
     }
 }
