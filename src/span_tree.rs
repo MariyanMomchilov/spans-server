@@ -11,6 +11,8 @@ pub struct SpanLog {
     pub span_id: String,
     pub id: usize,
     pub parent_id: Option<String>,
+    pub start: Option<String>,
+    pub end: Option<String>,
 }
 
 impl<'a> PartialEq for SpanLog {
@@ -54,6 +56,8 @@ impl SpanLog {
             span_id: map.get("span_id").unwrap().clone(),
             id,
             parent_id: map.get("parent_id").map(|s| s.clone()),
+            start: map.get("start").map(|s| s.clone()),
+            end: map.get("end").map(|s| s.clone()),
         }
     }
 
@@ -82,10 +86,12 @@ impl SpanLog {
 
 #[derive(Debug)]
 pub struct SpanNode<'a> {
-    trace_id: &'a str,
-    id: &'a str,
-    parent: Option<Weak<RefCell<SpanNode<'a>>>>,
-    children: Vec<Rc<RefCell<SpanNode<'a>>>>,
+    pub trace_id: &'a str,
+    pub id: &'a str,
+    pub parent: Option<Weak<RefCell<SpanNode<'a>>>>,
+    pub children: Vec<Rc<RefCell<SpanNode<'a>>>>,
+    pub start: Option<i128>,
+    pub end: Option<i128>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -101,10 +107,28 @@ impl<'a> SpanNode<'a> {
             id: log.span_id.as_str(),
             parent: None,
             children: Vec::new(),
+            start: if log.start.is_none() {
+                None
+            } else {
+                log.start
+                    .as_ref()
+                    .unwrap()
+                    .parse::<i128>()
+                    .map_or(None, |val| Some(val))
+            },
+            end: if log.end.is_none() {
+                None
+            } else {
+                log.end
+                    .as_ref()
+                    .unwrap()
+                    .parse::<i128>()
+                    .map_or(None, |val| Some(val))
+            },
         }
     }
 
-    fn build_tree_stack(
+    pub fn build_tree_stack(
         span_logs: &'a Vec<SpanLog>,
     ) -> Result<Rc<RefCell<SpanNode<'a>>>, SpanTreeError> {
         let root_span = SpanNode::validate_root(span_logs)?;
@@ -192,24 +216,32 @@ mod tests {
                 span_id: "span-id-1".to_string(),
                 id: 1,
                 parent_id: None,
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-3".to_string(),
                 id: 3,
                 parent_id: Some("span-id-1".to_string()),
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-4".to_string(),
                 id: 4,
                 parent_id: Some("span-id-2".to_string()),
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-2".to_string(),
                 id: 2,
                 parent_id: Some("span-id-1".to_string()),
+                start: None,
+                end: None,
             },
         ];
         let span_tree = SpanNode::build_tree_stack(&spans).unwrap();
@@ -242,6 +274,8 @@ mod tests {
                 id: i,
                 span_id: span_ids[i].clone(),
                 parent_id: last_span,
+                start: None,
+                end: None,
             };
             last_span = Some(span_log.span_id.clone());
             span_logs.push(span_log);
@@ -259,12 +293,16 @@ mod tests {
                 span_id: "span-id-1".to_string(),
                 id: 1,
                 parent_id: Some("span-id-2".to_string()),
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-3".to_string(),
                 id: 3,
                 parent_id: Some("span-id-1".to_string()),
+                start: None,
+                end: None,
             },
         ];
         assert_eq!(
@@ -290,18 +328,24 @@ mod tests {
                 span_id: "span-id-1".to_string(),
                 id: 1,
                 parent_id: Some("span-id-2".to_string()),
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-3".to_string(),
                 id: 3,
                 parent_id: None,
+                start: None,
+                end: None,
             },
             SpanLog {
                 trace_id: "trace-id".to_string(),
                 span_id: "span-id-2".to_string(),
                 id: 2,
                 parent_id: None,
+                start: None,
+                end: None,
             },
         ];
         assert_eq!(

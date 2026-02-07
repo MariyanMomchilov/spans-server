@@ -53,7 +53,6 @@ impl SpanLogRepository {
         full_path.push_str(trace_id);
         full_path.push_str(".log");
 
-        println!("{}", full_path);
         if self.open_files.contains_key(full_path.as_str()) {
             return Ok(self.open_files.get_mut(&full_path).unwrap());
         }
@@ -79,6 +78,12 @@ impl SpanLogRepository {
         attrs.push(format!("span_id:{}", log.span_id));
         if log.parent_id.is_some() {
             attrs.push(format!("parent_id:{}", log.parent_id.as_ref().unwrap()));
+        }
+        if log.start.is_some() {
+            attrs.push(format!("start:{}", log.start.as_ref().unwrap()));
+        }
+        if log.end.is_some() {
+            attrs.push(format!("end:{}", log.end.as_ref().unwrap()));
         }
 
         attrs.join("|")

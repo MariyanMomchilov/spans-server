@@ -170,13 +170,21 @@ impl<T: Read> MsgParser<T> {
 
     pub fn write_span(span: &SpanLog) -> String {
         let has_parent = !span.parent_id.is_none();
-        let args = 2 + if has_parent { 1 } else { 0 };
+        let has_start = span.start.is_some();
+        let has_end = span.end.is_some();
+        let args = 2 + if has_parent { 1 } else { 0 } + if has_start { 1 } else { 0 } + if has_end { 1 } else { 0 };
         let mut result = format!(
             "SPAN\n{}\ntrace_id:{}\nspan_id:{}\n",
             args, span.trace_id, span.span_id
         );
         if has_parent {
             result.push_str(format!("parent_id:{}\n", span.parent_id.as_ref().unwrap()).as_str());
+        }
+        if has_start {
+            result.push_str(format!("start:{}\n", span.start.as_ref().unwrap()).as_str());
+        }
+        if has_end {
+            result.push_str(format!("end:{}\n", span.end.as_ref().unwrap()).as_str());
         }
         result
     }
@@ -201,7 +209,7 @@ mod tests {
 
     #[test]
     fn it_parse_one_query() {
-        let source = "  ";
+        let source = "SPAN\n2\ntrace_id:123-321\nspan_id:1";
         let mut parser = MsgParser::new(StringReader::new(source));
         let query = parser.parse_query().unwrap();
         assert_eq!(query.query_type, QueryType::SPAN);
@@ -257,5 +265,21 @@ mod tests {
             query.err().unwrap(),
             ParseError::InvalidArgError("SPAN does not contain unknown".to_string())
         );
+    }
+
+    #[test]
+    fn it_writes_span_with_start_and_end() {
+        let span = SpanLog {
+            trace_id: "trace-1".to_string(),
+            span_id: "span-1".to_string(),
+            id: 1,
+            parent_id: Some("parent-1".to_string()),
+            start: Some("1700000000".to_string()),
+            end: Some("1700000009".to_string()),
+        };
+
+        let encoded = MsgParser::<StringReader>::write_span(&span);
+        let expected = "SPAN\n5\ntrace_id:trace-1\nspan_id:span-1\nparent_id:parent-1\nstart:1700000000\nend:1700000009\n";
+        assert_eq!(encoded, expected);
     }
 }
